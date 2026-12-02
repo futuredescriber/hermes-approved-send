@@ -33,6 +33,7 @@ from typing import Callable, Optional
 from . import cards
 from .authority import GrantAuthority
 from .config import Config
+from .contacts import ContactResolver
 from .digests import (binding_digests, canonical_json, canonicalize_target, conversation_key, hash_text,
                       parse_address_field, sha256_hex, validate_exact_body, validate_subject)
 from .executor import Executor
@@ -68,6 +69,8 @@ class MessagesCore:
         self.session_reader = session_reader
         self.clock_ms = clock_ms or (lambda: int(time.time() * 1000))
         self.authority = GrantAuthority(ttl_s=config.grant_ttl_s)
+        self.contact_resolver = ContactResolver(config.contacts_file, config.contact_command,
+                                                timeout_s=config.contact_timeout_s)
         self.instance_id = uuid.uuid4().hex
         self._transports = transports
         self._store: Optional[Store] = None
@@ -275,7 +278,9 @@ class MessagesCore:
             return _refuse("revises must be an earlier draft_id.")
         now = self.clock_ms()
         expires = now + int(self.cfg.card_ttl_s * 1000)
-        probe = cards.render_card(envelope, revision=99, expires_at_ms=expires, now_ms=now, shielded=shielded)
+        contacts = self.contact_resolver.resolve_envelope(envelope)
+        probe = cards.render_card(envelope, revision=99, expires_at_ms=expires, now_ms=now, shielded=shielded,
+                                  contacts=contacts)
         if cards.visible_length(probe) > cards.TELEGRAM_TEXT_LIMIT:
             return _refuse("This draft is too long for one complete review card; shorten it.")
         if self._bot is None or self._loop is None or not self._loop.is_running():
@@ -290,12 +295,12 @@ class MessagesCore:
             requested_at_ms=now, expires_at_ms=expires, plugin_instance=self.instance_id, supersedes=revises,
             **binding_digests(envelope))
         self._issued[draft["id"]] = draft["envelope_digest"]
-        self._headers[draft["id"]] = cards.header_for(envelope)
+        self._headers[draft["id"]] = cards.header_for(envelope, contacts=contacts)
         for old in superseded:
             self._issued.pop(old["id"], None)
             self._submit(self._finalize_card(old, post=False))
         text = cards.render_card(envelope, revision=draft["revision"], expires_at_ms=expires, now_ms=now,
-                                 shielded=shielded)
+                                 shielded=shielded, contacts=contacts)
         try:
             message = self._run_on_loop(self._bot.send_message(
                 chat_id=self._owner_chat(), text=text, parse_mode="HTML", reply_markup=cards.buttons(draft["id"]),

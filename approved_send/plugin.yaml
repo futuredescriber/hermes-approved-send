@@ -1,5 +1,5 @@
 name: approved-send
-version: 0.1.0
+version: 0.2.0
 manifest_version: 2
 api_version: 1
 description: "Owner-approved outbound messaging for agents: the model drafts an iMessage/SMS or email, a Telegram card shows recipient, service and exact body with Send / Cancel, and nothing is transmitted until the owner taps Send. One-use grants, durable sent / not_sent / unknown receipts, never a retry on unknown, status lookup."
@@ -23,3 +23,9 @@ optional_env:
   - name: APPROVED_SEND_SMTP_PASSWORD
     description: "SMTP login password when APPROVED_SEND_EMAIL_TRANSPORT=smtp. Never logged or shown on a card."
     secret: true
+  - name: APPROVED_SEND_CONTACTS_FILE
+    description: "Optional path to an owner-owned JSON file mapping normalized E.164 numbers or lowercase emails to display labels shown on approval cards."
+    secret: false
+  - name: APPROVED_SEND_CONTACT_COMMAND
+    description: "Optional absolute path to a host-side read-only executable resolving a recipient to a display label for approval cards."
+    secret: false

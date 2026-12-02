@@ -124,6 +124,9 @@ class Config:
     transport_timeout_s: float = 120.0
     command_env: tuple[str, ...] = ("IMSG_PATH",)
     command_env_values: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    contacts_file: str = ""
+    contact_command: str = ""
+    contact_timeout_s: float = 2.0
     sweep_interval_s: float = 15.0
     # Approved drafts that no executor claimed within grant TTL + this grace are closed not_sent.
     approved_grace_s: float = 30.0
@@ -157,6 +160,9 @@ class Config:
             transport_timeout_s=_number(source, "APPROVED_SEND_TRANSPORT_TIMEOUT_S", 120.0, 1),
             command_env=command_env,
             command_env_values=command_env_values,
+            contacts_file=(source.get("APPROVED_SEND_CONTACTS_FILE") or "").strip(),
+            contact_command=(source.get("APPROVED_SEND_CONTACT_COMMAND") or "").strip(),
+            contact_timeout_s=_number(source, "APPROVED_SEND_CONTACT_TIMEOUT_S", 2.0, 0.1),
         )
 
 

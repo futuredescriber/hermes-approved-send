@@ -17,8 +17,10 @@ from __future__ import annotations
 import html
 import re
 from datetime import datetime
-from typing import Optional
+from email.utils import getaddresses
+from typing import Mapping, Optional
 
+from .contacts import ContactResolution
 from .digests import utf16_length
 
 TELEGRAM_TEXT_LIMIT = 4096
@@ -89,11 +91,23 @@ def _expiry(expires_at_ms: int, now_ms: int) -> str:
     return f"Expires in: {minutes} min (at {local})"
 
 
-def message_header(envelope: dict) -> str:
+def _format_message_recipient(handle: str, contacts: Optional[Mapping[str, ContactResolution]]) -> str:
+    code = f"<code>{esc(handle)}</code>"
+    if contacts is None:
+        return code
+    res = contacts.get(handle)
+    if res is None or res.status == "unavailable":
+        return f"{code} (contact lookup unavailable)"
+    if res.status == "matched" and res.label:
+        return f"{esc(res.label)} ({code})"
+    return f"{code} (not in contacts)"
+
+
+def message_header(envelope: dict, contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
     label = SERVICE_LABEL[envelope["service"]]
     return "\n".join([
         f"<b>📨 {label} draft</b>",
-        f"To: <code>{esc(envelope['handle'])}</code>",
+        f"To: {_format_message_recipient(envelope['handle'], contacts)}",
         f"Service: <code>{label}</code>",
         f"Account: <code>{esc(envelope['account'])}</code>",
     ])
@@ -106,8 +120,9 @@ def body_block(title: str, body: str, shielded: bool) -> list[str]:
     return [f"<b>{title}</b>", f"<blockquote>{esc(body)}</blockquote>"]
 
 
-def message_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False) -> str:
-    lines = [message_header(envelope)]
+def message_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False,
+                 contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
+    lines = [message_header(envelope, contacts=contacts)]
     if revision > 1:
         lines.append(f"Revision {revision} — replaces the earlier draft")
     lines += ["", *body_block("MESSAGE TO SEND", envelope["body"], shielded), "",
@@ -115,23 +130,40 @@ def message_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: i
     return "\n".join(lines)
 
 
-def _addr_line(label: str, values: list[str]) -> str:
-    return f"<b>{label}:</b> {esc(', '.join(values)) if values else '(none)'}"
+def _format_email_entry(entry: str, contacts: Optional[Mapping[str, ContactResolution]]) -> str:
+    if contacts is None:
+        return esc(entry)
+    pairs = getaddresses([entry])
+    addr = pairs[0][1].strip().lower() if pairs and pairs[0][1] else entry.strip().lower()
+    res = contacts.get(addr)
+    if res is None or res.status == "unavailable":
+        return f"{esc(entry)} (contact lookup unavailable)"
+    if res.status == "matched" and res.label:
+        return f"{esc(res.label)} ({esc(entry)})"
+    return f"{esc(entry)} (not in contacts)"
 
 
-def email_header(envelope: dict) -> str:
+def _addr_line(label: str, values: list[str], contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
+    if not values:
+        return f"<b>{label}:</b> (none)"
+    rendered = ", ".join(_format_email_entry(v, contacts) for v in values)
+    return f"<b>{label}:</b> {rendered}"
+
+
+def email_header(envelope: dict, contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
     return "\n".join([
         "<b>📨 Email draft</b>",
         f"<b>From:</b> {esc(envelope['from'])}",
-        _addr_line("To", envelope["to"]),
-        _addr_line("Cc", envelope["cc"]),
-        _addr_line("Bcc", envelope["bcc"]),
+        _addr_line("To", envelope["to"], contacts),
+        _addr_line("Cc", envelope["cc"], contacts),
+        _addr_line("Bcc", envelope["bcc"], contacts),
         f"<b>Subject:</b> {esc(envelope['subject'])}",
     ])
 
 
-def email_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False) -> str:
-    lines = [email_header(envelope)]
+def email_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False,
+               contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
+    lines = [email_header(envelope, contacts=contacts)]
     if revision > 1:
         lines.append(f"Revision {revision} — replaces the earlier draft")
     lines += ["", RULE, *body_block("EMAIL BODY TO SEND", envelope["body"], shielded), RULE, "",
@@ -139,13 +171,16 @@ def email_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int
     return "\n".join(lines)
 
 
-def render_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False) -> str:
+def render_card(envelope: dict, *, revision: int, expires_at_ms: int, now_ms: int, shielded: bool = False,
+                contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
     render = email_card if envelope.get("channel") == "email" else message_card
-    return render(envelope, revision=revision, expires_at_ms=expires_at_ms, now_ms=now_ms, shielded=shielded)
+    return render(envelope, revision=revision, expires_at_ms=expires_at_ms, now_ms=now_ms, shielded=shielded,
+                  contacts=contacts)
 
 
-def header_for(envelope: dict) -> str:
-    return email_header(envelope) if envelope.get("channel") == "email" else message_header(envelope)
+def header_for(envelope: dict, contacts: Optional[Mapping[str, ContactResolution]] = None) -> str:
+    return (email_header(envelope, contacts=contacts) if envelope.get("channel") == "email"
+            else message_header(envelope, contacts=contacts))
 
 
 def final_card(header: Optional[str], state: str, reason: Optional[str] = None) -> str:

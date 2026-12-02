@@ -365,6 +365,30 @@ sending --process died--> unknown
 
 **What shielding does not change.** It is presentation only. The envelope, its digest, the grant and the transport request are identical in both modes, and the body is always on the card: shielded text is one tap away, never withheld. The tool result reports `body_shielded` so the agent can tell the owner which mode a card used. A revision does not inherit the earlier draft's shield; each draft asks for itself. Approving a shielded card without revealing it means approving text you did not read on that card, which is the trade the owner opted into. It is also on-screen concealment, not encryption: the text is still in the Telegram message.
 
+## Host-owned contact labels
+
+Raw phone numbers like `+15550101000` are hard to double-check at a glance, but letting the model supply a contact name would let a prompt injection label an attacker's number as "Mom". Instead, `approved-send` supports optional **host-owned** contact-label resolution right before the Telegram card is rendered:
+
+- **Unconfigured (default):** cards show the raw handle/address unchanged.
+- **Matched:** `To: Alex Rivera (+15550101000)` (or `Alex Rivera (alex@example.com)` on email).
+- **Unmatched:** `To: +15550101000 (not in contacts)` — flags unfamiliar recipients explicitly.
+- **Resolver error or timeout:** `To: +15550101000 (contact lookup unavailable)` — fails safely without blocking drafting or leaking error internals.
+
+Labels are strictly display-only on the card: the model cannot pass a `recipient_name` parameter (`additionalProperties: false`), and labels never enter the canonical envelope, its SHA-256 digest, the grant, or the transport request. All labels have control/bidi characters stripped, are capped at 80 characters, and are HTML-escaped; the Telegram 4096-unit length check includes the rendered label.
+
+Two optional host sources are supported (file checked first, then command fallback):
+
+1. **Contacts JSON file (`APPROVED_SEND_CONTACTS_FILE`):** an owner-owned regular file (no symlinks, max 256 KB) mapping normalized E.164 numbers or lowercase emails to display labels. Manage it locally with the owner-only CLI (never exposed as an LLM tool):
+
+   ```sh
+   python -m approved_send.contacts_cli add +15550101000 "Alex Rivera"
+   python -m approved_send.contacts_cli add alex@example.com "Alex Rivera"
+   python -m approved_send.contacts_cli list
+   python -m approved_send.contacts_cli remove +15550101000
+   ```
+
+2. **Contact lookup command (`APPROVED_SEND_CONTACT_COMMAND`):** one absolute, regular, executable file (no symlinks, no shell, `PATH`/`HOME`/`LANG` only, 2-second timeout by default via `APPROVED_SEND_CONTACT_TIMEOUT_S`, process-group kill on timeout, 64 KB stdout limit). It receives `{"channel": "message" | "email", "recipient": "<normalized>"}` on stdin and prints `{"label": "Alex Rivera"}` or `{"label": null}` on stdout. An example macOS Apple Contacts adapter is in [examples/contacts/apple_contacts.py](examples/contacts/apple_contacts.py) (requires macOS Contacts permission; verify by hand before enabling).
+
 ## Receipts and verdicts
 
 **Receipts hold digests only.** Each transport attempt gets a receipt with an `attempt_id`, its state, reason and time. Once a draft is terminal its envelope is replaced with `{"scrubbed": true}`. Digests of account, target and body stay, and a provider reference is stored only as its sha256. You can prove what was approved and what happened without keeping the text.
@@ -512,10 +536,10 @@ A start failure is `not_sent`. A missing or invalid verdict line is `unknown`. A
 
 What a user should know before installing:
 
-- **Reads** Hermes' per-message session context (`get_session_env`: platform, chat type, user id, chat id, cron flag) and its own `APPROVED_SEND_*` settings through Hermes' profile-scoped `agent.secret_scope.get_secret` (falling back to `os.environ` outside Hermes). Nothing else.
+- **Reads** Hermes' per-message session context (`get_session_env`: platform, chat type, user id, chat id, cron flag), its own `APPROVED_SEND_*` settings through Hermes' profile-scoped `agent.secret_scope.get_secret` (falling back to `os.environ` outside Hermes), and — only if configured — the owner-owned JSON file at `APPROVED_SEND_CONTACTS_FILE` (no symlinks, max 256 KB). Nothing else.
 - **Writes** a SQLite store and, with the outbox transport, an outbox file under `HERMES_HOME/approved-send` (directory 0700, files 0600). Message bodies stay in the store only until the verdict; the outbox file keeps them by design.
 - **Telegram:** the review card carries the recipient and the exact message body into your private chat with the bot (visible by default, behind a spoiler when shielded), so that text passes through Telegram. The plugin posts and edits cards and verdict replies through the gateway's existing bot, and registers a Telegram `CallbackQueryHandler` scoped to `^apsd:` via `register_platform_handler`. That registration is not a declared catalog capability, so it is disclosed here.
-- **Spawns** only the configured absolute command path, with no shell and an environment limited to `PATH`, `HOME`, `LANG` and the `APPROVED_SEND_COMMAND_ENV` allowlist. With the outbox or smtp transport it spawns nothing.
+- **Spawns** only the configured absolute transport command path (with no shell and an environment limited to `PATH`, `HOME`, `LANG` and the `APPROVED_SEND_COMMAND_ENV` allowlist) and, if configured, the absolute read-only lookup executable at `APPROVED_SEND_CONTACT_COMMAND` (no shell, `PATH`, `HOME`, `LANG` only, short timeout). With the default outbox transport and no contact command, it spawns nothing.
 - **Connects** only to the configured SMTP host, and only with the smtp transport. The SMTP password is never logged or shown on a card.
 - **No telemetry.** No usage reporting of any kind.
 - **No self-update.** The plugin never fetches or replaces its own files.
