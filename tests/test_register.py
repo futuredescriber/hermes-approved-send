@@ -218,3 +218,25 @@ def test_manifest_and_catalog_requires_hermes_match():
     m_ver = re.search(r'^requires_hermes:\s*"([^"]+)"', manifest, re.M)
     c_ver = re.search(r'^requires_hermes:\s*"([^"]+)"', catalog, re.M)
     assert m_ver and c_ver and m_ver.group(1) == c_ver.group(1)
+
+
+def test_default_home_uses_profile_hermes_home_over_process_env(monkeypatch, short_dir):
+    process_home = short_dir / "process-hermes"
+    profile_home = short_dir / "profile-b"
+    monkeypatch.delenv("APPROVED_SEND_HOME", raising=False)
+    monkeypatch.delenv("APPROVED_SEND_DB", raising=False)
+    monkeypatch.delenv("APPROVED_SEND_OUTBOX", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(process_home))
+    hc_mod = types.ModuleType("hermes_constants")
+    hc_mod.get_hermes_home = lambda: profile_home
+    monkeypatch.setitem(sys.modules, "hermes_constants", hc_mod)
+
+    core = approved_send.build_core()
+    expected = profile_home / "approved-send"
+    assert core.cfg.home == expected
+    assert core.cfg.db_path == expected / "approved-send.sqlite"
+    assert core.cfg.outbox_path == expected / "outbox.jsonl"
+
+    explicit = short_dir / "custom-home"
+    monkeypatch.setenv("APPROVED_SEND_HOME", str(explicit))
+    assert Config.from_env().home == explicit

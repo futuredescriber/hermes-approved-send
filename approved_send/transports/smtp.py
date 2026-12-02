@@ -31,6 +31,8 @@ class SmtpTransport:
             raise ValueError("the SMTP transport needs APPROVED_SEND_EMAIL_FROM")
         if security not in SECURITY_MODES:
             raise ValueError(f"APPROVED_SEND_SMTP_SECURITY must be one of {', '.join(SECURITY_MODES)}")
+        if security == "none" and (user or password):
+            raise ValueError("refusing SMTP authentication with APPROVED_SEND_SMTP_SECURITY=none; use starttls or ssl")
         self.host, self.port, self.user, self.security, self.name = host, int(port), user, security, name
         self.from_addr = from_addr
         self._password = password
