@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-01
+
+### Added
+
+- Hermes plugin `approved-send` (manifest v2) with three tools: `approved_send_message`, `approved_send_email` and `approved_send_status`.
+- Session gate: tools work only for the configured owner in their private Telegram chat with the bot, and never in scheduled runs.
+- Telegram approval card with Send and Cancel buttons. Message cards show service, recipient handle, account and the exact body. Email cards show From, To, Cc, Bcc, Subject and the exact body. The body is visible by default.
+- Opt-in body shielding, per draft (`shield_body: true`) or for every card (`APPROVED_SEND_SHIELD_BODY=true`): recipient, service and subject stay visible and the body sits behind a labelled tap-to-reveal spoiler. Shielding changes the card only, never the approved envelope.
+- Exact envelope digest bound to the draft at creation and checked again at the tap and in the executor.
+- One-use, in-process grant minted on the Send tap and burned before the transport runs (`GrantAuthority`), with a documented seam for a separate executor process.
+- SQLite store (WAL, 0600 files in a 0700 directory) with guarded single-row state transitions and a receipt per transport attempt. Bodies are scrubbed after a terminal verdict; receipts keep digests only.
+- Honest verdicts `sent`, `not_sent` and `unknown`, posted as a reply to the card. An `unknown` attempt is never retried.
+- Revisions: a new draft to the same conversation supersedes the pending one and kills its card; `revises` covers a recipient change.
+- Startup reconciliation and a sweeper for expired cards, unclaimed approvals and cards that still need their final text. A process that died mid-attempt is recorded as `unknown`.
+- Transports: `outbox` (local JSONL file, default), `command` (one absolute executable, JSON on stdin, one JSON verdict line on stdout, no shell) and `smtp` (stdlib `smtplib`).
+- Example command transports: `examples/transports/echo_send.py` and `examples/transports/imsg_send.py` (macOS Messages via `imsg rpc --json`).
+- `scripts/demo.py`, an offline end-to-end run with a fake Telegram bot that prints the transcript used in the README (`--write` refreshes it).
+- Offline pytest suite and GitHub Actions CI on Python 3.12 and 3.14, Ubuntu and macOS.
+
+[0.1.0]: https://github.com/futuredescriber/hermes-approved-send/releases/tag/v0.1.0

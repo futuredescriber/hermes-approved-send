@@ -1,0 +1,13 @@
+[project]
+name = "hermes-approved-send"
+version = "0.1.0"
+description = "Hermes Agent plugin: agents draft iMessage/SMS or email; nothing is sent until the owner taps Send on a Telegram card."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Justin Thompson" }]
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
