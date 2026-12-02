@@ -1,6 +1,6 @@
 [project]
 name = "hermes-approved-send"
-version = "0.2.0"
+version = "0.2.1"
 description = "Hermes Agent plugin: agents draft iMessage/SMS or email; nothing is sent until the owner taps Send on a Telegram card."
 readme = "README.md"
 requires-python = ">=3.12"

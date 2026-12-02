@@ -91,9 +91,26 @@ def _flag(env: Mapping[str, str], key: str, default: bool = False) -> bool:
     raise ValueError(f"{key} must be true or false")
 
 
-def default_home(env: Mapping[str, str]) -> Path:
+def _profile_hermes_home() -> Optional[Path]:
+    """Active Hermes profile home via ``hermes_constants.get_hermes_home()`` when running inside Hermes."""
+    try:
+        from hermes_constants import get_hermes_home
+    except Exception:
+        return None
+    try:
+        home = get_hermes_home()
+    except Exception:
+        return None
+    return Path(home).expanduser() if home else None
+
+
+def default_home(env: Mapping[str, str], *, use_hermes_home: bool = False) -> Path:
     if env.get("APPROVED_SEND_HOME"):
         return Path(env["APPROVED_SEND_HOME"]).expanduser()
+    if use_hermes_home:
+        profile_home = _profile_hermes_home()
+        if profile_home is not None:
+            return profile_home / "approved-send"
     if env.get("HERMES_HOME"):
         return Path(env["HERMES_HOME"]).expanduser() / "approved-send"
     return Path(env.get("HOME") or Path.home()).expanduser() / ".hermes" / "approved-send"
@@ -134,9 +151,15 @@ class Config:
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Config":
         source = runtime_env() if env is None else env
-        home = default_home(source)
+        home = default_home(source, use_hermes_home=(env is None))
         command_env = _names(source.get("APPROVED_SEND_COMMAND_ENV") or "IMSG_PATH")
         command_env_values = tuple((k, v) for k in command_env if (v := source.get(k)) is not None)
+        email_transport = _choice(source, "APPROVED_SEND_EMAIL_TRANSPORT", "outbox", EMAIL_TRANSPORTS)
+        smtp_user = (source.get("APPROVED_SEND_SMTP_USER") or "").strip()
+        smtp_password = source.get("APPROVED_SEND_SMTP_PASSWORD") or ""
+        smtp_security = _choice(source, "APPROVED_SEND_SMTP_SECURITY", "starttls", SMTP_SECURITY)
+        if email_transport == "smtp" and smtp_security == "none" and (smtp_user or smtp_password):
+            raise ValueError("refusing SMTP authentication with APPROVED_SEND_SMTP_SECURITY=none; use starttls or ssl")
         return cls(
             owner_id=(source.get("APPROVED_SEND_OWNER_TELEGRAM_ID") or "").strip(),
             home=home,
@@ -149,14 +172,14 @@ class Config:
             message_transport=_choice(source, "APPROVED_SEND_MESSAGE_TRANSPORT", "outbox", MESSAGE_TRANSPORTS),
             message_command=(source.get("APPROVED_SEND_MESSAGE_COMMAND") or "").strip(),
             message_account=(source.get("APPROVED_SEND_MESSAGE_ACCOUNT") or "default").strip() or "default",
-            email_transport=_choice(source, "APPROVED_SEND_EMAIL_TRANSPORT", "outbox", EMAIL_TRANSPORTS),
+            email_transport=email_transport,
             email_command=(source.get("APPROVED_SEND_EMAIL_COMMAND") or "").strip(),
             email_from=(source.get("APPROVED_SEND_EMAIL_FROM") or "").strip(),
             smtp_host=(source.get("APPROVED_SEND_SMTP_HOST") or "").strip(),
             smtp_port=int(_number(source, "APPROVED_SEND_SMTP_PORT", 587, 1)),
-            smtp_user=(source.get("APPROVED_SEND_SMTP_USER") or "").strip(),
-            smtp_password=source.get("APPROVED_SEND_SMTP_PASSWORD") or "",
-            smtp_security=_choice(source, "APPROVED_SEND_SMTP_SECURITY", "starttls", SMTP_SECURITY),
+            smtp_user=smtp_user,
+            smtp_password=smtp_password,
+            smtp_security=smtp_security,
             transport_timeout_s=_number(source, "APPROVED_SEND_TRANSPORT_TIMEOUT_S", 120.0, 1),
             command_env=command_env,
             command_env_values=command_env_values,

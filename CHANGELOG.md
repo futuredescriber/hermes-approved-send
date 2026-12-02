@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-02
+
+### Fixed
+
+- Scope the default data directory (`home`, SQLite store, outbox file, and default contacts path) to the active Hermes profile via `hermes_constants.get_hermes_home() / "approved-send"` when `APPROVED_SEND_HOME` is unset, isolating profiles under multi-profile gateway multiplexing (falling back to `HERMES_HOME` / `~/.hermes` outside Hermes).
+- Refuse SMTP authentication when `APPROVED_SEND_SMTP_SECURITY=none` (both in `Config.from_env` and `SmtpTransport`) so credentials are never transmitted in cleartext; unauthenticated local relays on `security=none` remain allowed.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
@@ -35,5 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/demo.py`, an offline end-to-end run with a fake Telegram bot that prints the transcript used in the README (`--write` refreshes it).
 - Offline pytest suite and GitHub Actions CI on Python 3.12 and 3.14, Ubuntu and macOS.
 
+[0.2.1]: https://github.com/futuredescriber/hermes-approved-send/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/futuredescriber/hermes-approved-send/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/futuredescriber/hermes-approved-send/releases/tag/v0.1.0

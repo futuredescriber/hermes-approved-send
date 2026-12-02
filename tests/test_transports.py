@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import smtplib
 import socket
 import stat
 import sys
@@ -220,8 +221,7 @@ def smtp_server():
 
 
 def _smtp(port, **kw):
-    args = dict(host="127.0.0.1", port=port, security="none", from_addr="owner@example.com", user="owner",
-                password="pw")
+    args = dict(host="127.0.0.1", port=port, security="none", from_addr="owner@example.com")
     args.update(kw)
     return SmtpTransport(**args)
 
@@ -264,10 +264,26 @@ def test_command_transport_uses_snapshotted_scoped_env_values(short_dir, monkeyp
     assert json.loads(out.read_text()) == "from-profile-scope"
 
 
-def test_smtp_auth_failure_is_not_sent(smtp_server):
+def test_smtp_auth_failure_is_not_sent(smtp_server, monkeypatch):
     server = smtp_server(password="other")
-    assert _smtp(server.port).send(EMAIL_REQ, 5) == Verdict("not_sent", "smtp_auth_failed")
+    monkeypatch.setattr(smtplib.SMTP, "starttls", lambda self, context=None: (220, b"ok"))
+    assert _smtp(server.port, security="starttls", user="owner", password="pw").send(EMAIL_REQ, 5) == Verdict(
+        "not_sent", "smtp_auth_failed")
     assert server.messages == []
+
+
+def test_smtp_refuses_cleartext_login_with_security_none(smtp_server):
+    with pytest.raises(ValueError, match="security|SECURITY"):
+        SmtpTransport(host="mail.example.com", from_addr="owner@example.com", security="none", user="owner")
+    with pytest.raises(ValueError, match="security|SECURITY"):
+        SmtpTransport(host="mail.example.com", from_addr="owner@example.com", security="none", password="pw")
+    for cred in ({"APPROVED_SEND_SMTP_USER": "owner"}, {"APPROVED_SEND_SMTP_PASSWORD": "pw"}):
+        with pytest.raises(ValueError, match="security|SECURITY"):
+            Config.from_env({"HOME": "/tmp", "APPROVED_SEND_EMAIL_TRANSPORT": "smtp",
+                             "APPROVED_SEND_SMTP_SECURITY": "none", **cred})
+    # Unauthenticated local relay on security=none remains allowed
+    server = smtp_server()
+    assert _smtp(server.port, security="none").send(EMAIL_REQ, 5).state == "sent"
 
 
 def test_smtp_any_refused_recipient_aborts_before_data(smtp_server):

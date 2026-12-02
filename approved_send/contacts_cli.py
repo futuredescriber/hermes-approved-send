@@ -28,7 +28,7 @@ def default_contacts_path(env: Optional[Mapping[str, str]] = None) -> Path:
     configured = (source.get("APPROVED_SEND_CONTACTS_FILE") or "").strip()
     if configured:
         return Path(configured).expanduser()
-    return default_home(source) / "contacts.json"
+    return default_home(source, use_hermes_home=(env is None)) / "contacts.json"
 
 
 def load_contacts(path: Path) -> dict[str, str]:
